@@ -1,0 +1,48 @@
+# NIS2 Directive (EU) 2022/2555, Article 21(2): cybersecurity risk-management measures.
+# Source: Official Journal of the European Union, L 333, 27.12.2022.
+# EU legislation may be reused; see https://eur-lex.europa.eu/content/legal-notice/legal-notice.html
+# In Germany the directive is transposed by the NIS2UmsuCG (BSIG, section 30).
+framework: nis2
+name: NIS2 Directive, Article 21(2)
+version: "2022/2555"
+measures:
+  - id: "21.2.a"
+    ref: "Art. 21(2)(a)"
+    title: Policies on risk analysis and information system security
+    summary: Maintain a documented, approved approach to identifying and treating risk to network and information systems.
+  - id: "21.2.b"
+    ref: "Art. 21(2)(b)"
+    title: Incident handling
+    summary: Detect, analyse, contain and respond to incidents, including logging and the reporting obligations of Art. 23.
+  - id: "21.2.c"
+    ref: "Art. 21(2)(c)"
+    title: Business continuity, backup management, disaster recovery and crisis management
+    summary: Keep services running or restore them quickly, with tested backups and recovery plans.
+  - id: "21.2.d"
+    ref: "Art. 21(2)(d)"
+    title: Supply chain security
+    summary: Manage security in relationships with direct suppliers and service providers, including software dependencies.
+  - id: "21.2.e"
+    ref: "Art. 21(2)(e)"
+    title: Security in acquisition, development and maintenance, including vulnerability handling and disclosure
+    summary: Build and change systems securely, patch vulnerabilities and provide a way to report them.
+  - id: "21.2.f"
+    ref: "Art. 21(2)(f)"
+    title: Policies and procedures to assess the effectiveness of risk-management measures
+    summary: Measure, test and review whether the security measures actually work.
+  - id: "21.2.g"
+    ref: "Art. 21(2)(g)"
+    title: Basic cyber hygiene practices and cybersecurity training
+    summary: Apply baseline hygiene (updates, hardening, malware protection) and train staff, including management.
+  - id: "21.2.h"
+    ref: "Art. 21(2)(h)"
+    title: Policies and procedures regarding the use of cryptography and, where appropriate, encryption
+    summary: Encrypt data at rest and in transit where appropriate and manage keys properly.
+  - id: "21.2.i"
+    ref: "Art. 21(2)(i)"
+    title: Human resources security, access control policies and asset management
+    summary: Know your assets, grant least-privilege access and manage joiners, movers and leavers.
+  - id: "21.2.j"
+    ref: "Art. 21(2)(j)"
+    title: Multi-factor authentication, secured communications and secured emergency communication systems
+    summary: Use MFA or continuous authentication and protect voice, video, text and emergency communications.

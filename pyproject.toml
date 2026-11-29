@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "audrex-scanner"
+version = "0.1.0"
+description = "Open-source NIS2 and ISO 27001 checks for Terraform and GitHub repositories, with fix suggestions."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.9"
+authors = [{ name = "Audrex" }]
+keywords = ["nis2", "iso27001", "compliance", "terraform", "security", "sarif", "github-actions"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Intended Audience :: System Administrators",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+]
+dependencies = [
+  "python-hcl2>=7,<9",
+  "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.2,<3; python_version >= '3.10'"]
+dev = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://audrex.ai"
+Source = "https://github.com/melih-inweb/audrex-scanner"
+Issues = "https://github.com/melih-inweb/audrex-scanner/issues"
+
+[project.scripts]
+audrex-scanner = "audrex_scanner.cli:main"
+audrex-scanner-mcp = "audrex_scanner.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+audrex_scanner = ["catalogue/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
