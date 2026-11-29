@@ -77,6 +77,21 @@ def _server(remote: bool = False, host: str = "127.0.0.1", port: int = 8000):
                 )
             except ImportError:  # older mcp versions without transport security settings
                 pass
+    provider = None
+    if remote and os.environ.get("AUDREX_MCP_AUTH") == "github":
+        from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
+
+        from .auth_github import SCOPE, GitHubAppAuthProvider
+
+        provider = GitHubAppAuthProvider.from_env()
+        settings["auth_server_provider"] = provider
+        settings["auth"] = AuthSettings(
+            issuer_url=provider.public_url,
+            resource_server_url=f"{provider.public_url}/mcp",
+            client_registration_options=ClientRegistrationOptions(enabled=True, valid_scopes=[SCOPE], default_scopes=[SCOPE]),
+            revocation_options=RevocationOptions(enabled=True),
+            required_scopes=[SCOPE],
+        )
     try:
         mcp = Server("Audrex", instructions=INSTRUCTIONS, **settings)
     except TypeError:  # SDK without transport_security: keep host/port/stateless settings
@@ -91,9 +106,54 @@ def _server(remote: bool = False, host: str = "127.0.0.1", port: int = 8000):
             result = scan(path, all_files=include_untracked)
             return _result_payload(result, min_severity, {"root": result.root})
 
+    def _user_token() -> Optional[str]:
+        if provider is None:
+            return None
+        from mcp.server.auth.middleware.auth_context import get_access_token
+
+        at = get_access_token()
+        return provider.github_token(at.subject if at else None)
+
+    if provider is not None:
+        from starlette.requests import Request
+        from starlette.responses import HTMLResponse, RedirectResponse
+
+        @mcp.custom_route("/github/callback", methods=["GET"])
+        async def github_callback(request: Request):
+            code, state = request.query_params.get("code"), request.query_params.get("state")
+            if not code or not state:
+                if request.query_params.get("setup_action") == "install":
+                    return HTMLResponse("<p>Audrex GitHub App installed. You can close this tab and return to Claude.</p>")
+                return HTMLResponse("<p>Missing sign-in parameters. Start again from your MCP client.</p>", status_code=400)
+            try:
+                return RedirectResponse(await provider.handle_github_callback(code, state), status_code=302)
+            except Exception:
+                return HTMLResponse("<p>Sign-in failed or expired. Start again from your MCP client.</p>", status_code=400)
+
+        @mcp.tool()
+        def list_my_repositories() -> Dict[str, Any]:
+            """List the GitHub repositories the Audrex app can read for the signed-in user.
+            If a repository is missing, install the app on it (install_url)."""
+            import json as _json
+            import urllib.request as _ur
+
+            token = _user_token()
+            if not token:
+                return {"error": "Not signed in to GitHub. Reconnect the Audrex connector."}
+            def get(url):
+                req = _ur.Request(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "User-Agent": "audrex-mcp"})
+                with _ur.urlopen(req, timeout=20) as r:
+                    return _json.loads(r.read().decode())
+            repos = []
+            for inst in get("https://api.github.com/user/installations?per_page=100").get("installations", []):
+                data = get(f"https://api.github.com/user/installations/{inst['id']}/repositories?per_page=100")
+                repos += [{"repository": x["full_name"], "private": x["private"]} for x in data.get("repositories", [])]
+            return {"repositories": repos, "install_url": provider.install_url}
+
     @mcp.tool()
     def scan_github_repo(repository: str, ref: Optional[str] = None, min_severity: str = "low") -> Dict[str, Any]:
-        """Scan a PUBLIC GitHub repository for NIS2 and ISO 27001 gaps.
+        """Scan a GitHub repository for NIS2 and ISO 27001 gaps. Public repositories always work;
+        private ones work when you are signed in and the Audrex GitHub App is installed on them.
 
         repository: 'owner/name' or a github.com URL. ref: optional branch, tag or commit.
         min_severity: critical, high, medium, low or info. Returns findings with file and line,
@@ -101,7 +161,7 @@ def _server(remote: bool = False, host: str = "127.0.0.1", port: int = 8000):
         if not _scan_slots.acquire(timeout=30):
             return {"error": "The scanner is busy. Try again in a minute."}
         try:
-            with fetch_public_repo(repository, ref) as (repo, root):
+            with fetch_public_repo(repository, ref, user_token=_user_token()) as (repo, root):
                 result = scan(str(root), repo_checks=True, all_files=True)
                 return _result_payload(result, min_severity, {"repository": repo, "ref": ref or "default branch"})
         except FetchError as exc:

@@ -26,7 +26,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-mcp = ["mcp>=1.2,<3; python_version >= '3.10'"]
+mcp = ["mcp>=1.2,<3; python_version >= '3.10'", "cryptography>=42; python_version >= '3.10'"]
 dev = ["pytest>=7"]
 
 [project.urls]

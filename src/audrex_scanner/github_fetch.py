@@ -44,6 +44,14 @@ def parse_repo(spec: str) -> str:
     return s
 
 
+NOT_FOUND_PUBLIC = "Repository not found, or it is private. Sign in with the private connector (mcp-private.audrex.ai) to scan private repositories."
+NOT_FOUND_PRIVATE = "Repository not found, or the Audrex GitHub App is not installed on it. Install it on this repository and try again."
+
+
+def _not_found_message(token: Optional[str]) -> str:
+    return NOT_FOUND_PRIVATE if token and token != os.environ.get("GITHUB_TOKEN") else NOT_FOUND_PUBLIC
+
+
 def _download(url: str, token: Optional[str]) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "audrex-scanner"})
     if token:
@@ -62,7 +70,7 @@ def _download(url: str, token: Optional[str]) -> bytes:
             return b"".join(chunks)
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
-            raise FetchError("Repository not found, or it is private. Hosted scans support public repositories only.") from None
+            raise FetchError(_not_found_message(token)) from None
         raise FetchError(f"GitHub returned HTTP {exc.code}. Try again in a minute.") from None
     except urllib.error.URLError:
         raise FetchError("Could not reach GitHub. Try again in a minute.") from None
@@ -98,14 +106,22 @@ def _safe_extract(data: bytes, dest: Path) -> Path:
 
 
 @contextmanager
-def fetch_public_repo(spec: str, ref: Optional[str] = None) -> Iterator[Tuple[str, Path]]:
-    """Yield (owner/name, directory) for a temporary snapshot; removed afterwards."""
+def fetch_public_repo(spec: str, ref: Optional[str] = None, user_token: Optional[str] = None) -> Iterator[Tuple[str, Path]]:
+    """Yield (owner/name, directory) for a temporary snapshot; removed afterwards.
+
+    With user_token (a signed-in user's read-only GitHub App token) private repositories the
+    user installed the app on can be fetched too, through the GitHub API tarball endpoint.
+    """
     repo = parse_repo(spec)
     ref = (ref or "HEAD").strip()
     if not _REF.match(ref) or ".." in ref:
         raise FetchError("Invalid branch, tag or commit.")
-    url = f"https://codeload.github.com/{repo}/tar.gz/{ref}"
-    data = _download(url, os.environ.get("GITHUB_TOKEN") or None)
+    if user_token:
+        url = f"https://api.github.com/repos/{repo}/tarball" + ("" if ref == "HEAD" else f"/{ref}")
+        data = _download(url, user_token)
+    else:
+        url = f"https://codeload.github.com/{repo}/tar.gz/{ref}"
+        data = _download(url, os.environ.get("GITHUB_TOKEN") or None)
     with tempfile.TemporaryDirectory(prefix="audrex-scan-") as tmp:
         root = _safe_extract(data, Path(tmp))
         yield repo, root
