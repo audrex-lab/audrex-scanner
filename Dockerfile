@@ -11,7 +11,8 @@ WORKDIR /app
 COPY pyproject.toml README.md LICENSE NOTICE ./
 COPY src ./src
 RUN pip install ".[mcp]" "mcp>=1.2,<2" \
- && useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin audrex
+ && useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin audrex \
+ && mkdir -p /data && chown 10001 /data
 
 USER 10001
 EXPOSE 8000
