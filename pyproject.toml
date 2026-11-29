@@ -31,8 +31,8 @@ dev = ["pytest>=7"]
 
 [project.urls]
 Homepage = "https://audrex.ai"
-Source = "https://github.com/melih-inweb/audrex-scanner"
-Issues = "https://github.com/melih-inweb/audrex-scanner/issues"
+Source = "https://github.com/Chatle-Lab/audrex-scanner"
+Issues = "https://github.com/Chatle-Lab/audrex-scanner/issues"
 
 [project.scripts]
 audrex-scanner = "audrex_scanner.cli:main"

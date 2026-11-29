@@ -32,10 +32,10 @@ Findings: 4 critical, 7 high, 6 medium, 5 low
 ## Install
 
 ```bash
-pipx install git+https://github.com/melih-inweb/audrex-scanner
+pipx install git+https://github.com/Chatle-Lab/audrex-scanner
 ```
 
-Or with pip in a virtual environment: `pip install git+https://github.com/melih-inweb/audrex-scanner`.
+Or with pip in a virtual environment: `pip install git+https://github.com/Chatle-Lab/audrex-scanner`.
 Python 3.9 or newer.
 
 ## Use
@@ -98,7 +98,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: melih-inweb/audrex-scanner@v0.1.0   # pin to a commit SHA in production
+      - uses: Chatle-Lab/audrex-scanner@v0.1.0   # pin to a commit SHA in production
         with:
           fail-on: high
       - uses: github/codeql-action/upload-sarif@v3
@@ -110,7 +110,7 @@ jobs:
 ## MCP server (Claude, Cursor, other assistants)
 
 ```bash
-pipx install "audrex-scanner[mcp] @ git+https://github.com/melih-inweb/audrex-scanner"   # Python 3.10+
+pipx install "audrex-scanner[mcp] @ git+https://github.com/Chatle-Lab/audrex-scanner"   # Python 3.10+
 ```
 
 Add it to your assistant's MCP configuration, for example Claude Desktop:

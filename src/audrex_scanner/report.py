@@ -10,7 +10,7 @@ from .models import Finding, Severity
 from .rules import all_rules
 from .scanner import ScanResult
 
-REPO_URL = "https://github.com/melih-inweb/audrex-scanner"
+REPO_URL = "https://github.com/Chatle-Lab/audrex-scanner"
 
 _COLORS = {
     Severity.CRITICAL: "\033[1;31m",
