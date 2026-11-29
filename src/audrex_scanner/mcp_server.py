@@ -125,8 +125,12 @@ def _server(remote: bool = False, host: str = "127.0.0.1", port: int = 8000):
                 if request.query_params.get("setup_action") == "install":
                     return HTMLResponse("<p>Audrex GitHub App installed. You can close this tab and return to Claude.</p>")
                 return HTMLResponse("<p>Missing sign-in parameters. Start again from your MCP client.</p>", status_code=400)
+            from .auth_github import NotAllowed
             try:
                 return RedirectResponse(await provider.handle_github_callback(code, state), status_code=302)
+            except NotAllowed:
+                return HTMLResponse("<p>This GitHub account is not allowed to use this Audrex connector. "
+                                    "Ask the administrator to add it.</p>", status_code=403)
             except Exception:
                 return HTMLResponse("<p>Sign-in failed or expired. Start again from your MCP client.</p>", status_code=400)
 
@@ -212,6 +216,20 @@ def _server(remote: bool = False, host: str = "127.0.0.1", port: int = 8000):
     return mcp
 
 
+def _quiet_query_strings() -> None:
+    """Keep OAuth codes and state out of the access log: log request paths without query strings."""
+    import logging
+
+    class _StripQuery(logging.Filter):
+        def filter(self, record: logging.LogRecord) -> bool:
+            args = record.args
+            if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str) and "?" in args[2]:
+                record.args = args[:2] + (args[2].split("?", 1)[0] + "?…",) + args[3:]
+            return True
+
+    logging.getLogger("uvicorn.access").addFilter(_StripQuery())
+
+
 def main(argv: Optional[List[str]] = None) -> None:
     p = argparse.ArgumentParser(prog="audrex-scanner-mcp", description="Audrex MCP server")
     p.add_argument("--http", action="store_true", help="serve over streamable HTTP (remote/hosted mode)")
@@ -219,6 +237,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     p.add_argument("--port", type=int, default=int(os.environ.get("AUDREX_MCP_PORT", "8000")))
     args = p.parse_args(argv)
     if args.http:
+        _quiet_query_strings()
         _server(remote=True, host=args.host, port=args.port).run(transport="streamable-http")
     else:
         _server().run()

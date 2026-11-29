@@ -11,6 +11,8 @@ Security properties:
 - Tokens we issue are random and stored only as SHA-256 hashes.
 - GitHub user tokens are encrypted at rest (Fernet) with AUDREX_MCP_SECRET_KEY.
 - Everything lives in one SQLite file (AUDREX_MCP_DB) on the instance's own volume.
+- AUDREX_MCP_ALLOWED_USERS (comma-separated GitHub logins) limits who may sign in. Removing a
+  login also locks out that user's existing sessions on the next request.
 """
 from __future__ import annotations
 
@@ -41,6 +43,16 @@ ACCESS_TTL = 3600  # 1 hour
 REFRESH_TTL = 30 * 24 * 3600  # 30 days
 CODE_TTL = 300
 PENDING_TTL = 600
+
+
+class NotAllowed(Exception):
+    """The GitHub account signed in fine but is not on the allowlist."""
+
+
+def _parse_allowlist(raw: Optional[str]) -> Optional[frozenset]:
+    if raw is None or not raw.strip():
+        return None
+    return frozenset(x.strip().lower() for x in raw.split(",") if x.strip())
 
 
 def _h(token: str) -> str:
@@ -97,12 +109,14 @@ class Store:
 class GitHubAppAuthProvider:
     """OAuthAuthorizationServerProvider that delegates login to a GitHub App."""
 
-    def __init__(self, public_url: str, client_id: str, client_secret: str, app_slug: str, secret_key: str, db_path: str):
+    def __init__(self, public_url: str, client_id: str, client_secret: str, app_slug: str, secret_key: str, db_path: str,
+                 allowed_users: Optional[frozenset] = None):
         self.public_url = public_url.rstrip("/")
         self.gh_client_id = client_id
         self._gh_client_secret = client_secret
         self.app_slug = app_slug
         self._fernet = Fernet(secret_key.encode())
+        self.allowed_users = allowed_users
         self.store = Store(db_path)
         self.store.purge_expired()
 
@@ -119,7 +133,13 @@ class GitHubAppAuthProvider:
             app_slug=os.environ["GITHUB_APP_SLUG"],
             secret_key=os.environ["AUDREX_MCP_SECRET_KEY"],
             db_path=os.environ.get("AUDREX_MCP_DB", "/data/auth.sqlite"),
+            allowed_users=_parse_allowlist(os.environ.get("AUDREX_MCP_ALLOWED_USERS")),
         )
+
+    def is_allowed(self, login: Optional[str]) -> bool:
+        if self.allowed_users is None:
+            return True
+        return bool(login) and login.lower() in self.allowed_users
 
     @property
     def callback_url(self) -> str:
@@ -158,6 +178,8 @@ class GitHubAppAuthProvider:
         if "access_token" not in tok:
             raise AuthorizeError("access_denied", "GitHub did not complete the sign-in.")
         user = _http_json("https://api.github.com/user", token=tok["access_token"])
+        if not self.is_allowed(user.get("login")):
+            raise NotAllowed(user.get("login", ""))
         subject = f"github:{user['id']}"
         self._save_github_tokens(subject, user.get("login", ""), tok)
 
@@ -199,6 +221,8 @@ class GitHubAppAuthProvider:
         data = self.store.get(f"refresh:{_h(refresh_token)}")
         if not data or data["client_id"] != client.client_id:
             return None
+        if self.allowed_users is not None and not self.is_allowed(self.github_login(data.get("subject"))):
+            return None
         return RefreshToken.model_validate({**data, "token": refresh_token})
 
     async def exchange_refresh_token(self, client: OAuthClientInformationFull, refresh_token: RefreshToken, scopes) -> OAuthToken:
@@ -207,7 +231,11 @@ class GitHubAppAuthProvider:
 
     async def load_access_token(self, token: str) -> Optional[AccessToken]:
         data = self.store.get(f"access:{_h(token)}")
-        return AccessToken.model_validate({**data, "token": token}) if data else None
+        if not data:
+            return None
+        if self.allowed_users is not None and not self.is_allowed(self.github_login(data.get("subject"))):
+            return None
+        return AccessToken.model_validate({**data, "token": token})
 
     async def revoke_token(self, token) -> None:
         self.store.delete(f"access:{_h(token.token)}")
