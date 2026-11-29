@@ -1,15 +1,54 @@
 """MCP server exposing the scanner and catalogue to AI assistants.
 
-Everything runs locally: no network calls, no telemetry, no account. Install with
-`pip install "audrex-scanner[mcp]"` (Python 3.10+) and run `audrex-scanner-mcp` over stdio.
+Two modes:
+
+- Local (default, stdio): `audrex-scanner-mcp`. Adds `scan_directory` for folders on your machine.
+  No network calls, no telemetry, no account.
+- Remote (hosted, streamable HTTP): `audrex-scanner-mcp --http`. This is what runs at
+  https://mcp.audrex.ai/mcp and what you add to Claude as a custom connector. It can scan
+  public GitHub repositories by name; it can never read the server's own filesystem.
+
+Install with `pip install "audrex-scanner[mcp]"` (Python 3.10+).
 """
 from __future__ import annotations
 
+import argparse
+import os
 import sys
+import threading
 from typing import Any, Dict, List, Optional
 
+INSTRUCTIONS = (
+    "Audrex checks infrastructure code against NIS2 Art. 21(2) and ISO/IEC 27001:2022 Annex A. "
+    "Use scan_github_repo to scan a public GitHub repository (Terraform for AWS, GitHub Actions "
+    "workflows, repository hygiene, committed credentials). Every finding names the NIS2 measure "
+    "and ISO 27001 controls it affects and, where possible, includes a fix as a new file. Use "
+    "list_nis2_measures and get_iso_control to explain requirements, and suggest_fix for a fix. "
+    "Mappings are indicative engineering guidance, not legal advice. Secret values are always masked."
+)
 
-def _server():
+MAX_FINDINGS = 200
+_scan_slots = threading.BoundedSemaphore(int(os.environ.get("AUDREX_MCP_CONCURRENT_SCANS", "2")))
+
+
+def _result_payload(result, min_severity: str, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    from .models import Severity
+
+    shown = result.at_least(Severity.parse(min_severity))
+    payload: Dict[str, Any] = {
+        "files_scanned": result.files_scanned,
+        "summary": result.counts(),
+        "findings": [f.to_dict() for f in shown[:MAX_FINDINGS]],
+        "truncated": len(shown) > MAX_FINDINGS,
+        "parse_errors": result.parse_errors,
+        "note": "Mappings are indicative, not legal advice. Fixes are suggestions to review as a pull request.",
+    }
+    if extra:
+        payload.update(extra)
+    return payload
+
+
+def _server(remote: bool = False, host: str = "127.0.0.1", port: int = 8000):
     try:  # mcp 2.x
         from mcp.server.mcpserver import MCPServer as Server
     except ImportError:
@@ -20,26 +59,56 @@ def _server():
             raise SystemExit(2)
 
     from . import catalogue, fixes
+    from .github_fetch import FetchError, fetch_public_repo
     from .rules import RULES, all_rules
     from .scanner import scan
 
-    mcp = Server("audrex-scanner")
+    settings: Dict[str, Any] = {}
+    if remote:
+        settings.update(host=host, port=port, stateless_http=True, json_response=True)
+        allowed = [h.strip() for h in os.environ.get("AUDREX_MCP_ALLOWED_HOSTS", "").split(",") if h.strip()]
+        if allowed:
+            try:
+                from mcp.server.transport_security import TransportSecuritySettings
+
+                settings["transport_security"] = TransportSecuritySettings(
+                    enable_dns_rebinding_protection=True, allowed_hosts=allowed, allowed_origins=["https://claude.ai", "https://claude.com"],
+                )
+            except ImportError:  # older mcp versions without transport security settings
+                pass
+    try:
+        mcp = Server("Audrex", instructions=INSTRUCTIONS, **settings)
+    except TypeError:  # SDK without transport_security: keep host/port/stateless settings
+        settings.pop("transport_security", None)
+        mcp = Server("Audrex", instructions=INSTRUCTIONS, **settings)
+
+    if not remote:
+        @mcp.tool()
+        def scan_directory(path: str, min_severity: str = "low", include_untracked: bool = False) -> Dict[str, Any]:
+            """Scan a local directory (Terraform, GitHub workflows, committed secrets) and return findings
+            mapped to NIS2 Art. 21(2) and ISO 27001:2022 Annex A. Secret values are masked."""
+            result = scan(path, all_files=include_untracked)
+            return _result_payload(result, min_severity, {"root": result.root})
 
     @mcp.tool()
-    def scan_directory(path: str, min_severity: str = "low", include_untracked: bool = False) -> Dict[str, Any]:
-        """Scan a local directory (Terraform, GitHub workflows, committed secrets) and return findings
-        mapped to NIS2 Art. 21(2) and ISO 27001:2022 Annex A. Secret values are masked."""
-        from .models import Severity
+    def scan_github_repo(repository: str, ref: Optional[str] = None, min_severity: str = "low") -> Dict[str, Any]:
+        """Scan a PUBLIC GitHub repository for NIS2 and ISO 27001 gaps.
 
-        result = scan(path, all_files=include_untracked)
-        shown = result.at_least(Severity.parse(min_severity))
-        return {
-            "root": result.root,
-            "files_scanned": result.files_scanned,
-            "summary": result.counts(),
-            "findings": [f.to_dict() for f in shown],
-            "parse_errors": result.parse_errors,
-        }
+        repository: 'owner/name' or a github.com URL. ref: optional branch, tag or commit.
+        min_severity: critical, high, medium, low or info. Returns findings with file and line,
+        the NIS2 measure and ISO 27001 controls affected, and a suggested fix where available."""
+        if not _scan_slots.acquire(timeout=30):
+            return {"error": "The scanner is busy. Try again in a minute."}
+        try:
+            with fetch_public_repo(repository, ref) as (repo, root):
+                result = scan(str(root), repo_checks=True, all_files=True)
+                return _result_payload(result, min_severity, {"repository": repo, "ref": ref or "default branch"})
+        except FetchError as exc:
+            return {"error": str(exc)}
+        except ValueError as exc:
+            return {"error": str(exc)}
+        finally:
+            _scan_slots.release()
 
     @mcp.tool()
     def list_rules() -> List[Dict[str, Any]]:
@@ -82,8 +151,16 @@ def _server():
     return mcp
 
 
-def main() -> None:
-    _server().run()
+def main(argv: Optional[List[str]] = None) -> None:
+    p = argparse.ArgumentParser(prog="audrex-scanner-mcp", description="Audrex MCP server")
+    p.add_argument("--http", action="store_true", help="serve over streamable HTTP (remote/hosted mode)")
+    p.add_argument("--host", default=os.environ.get("AUDREX_MCP_HOST", "127.0.0.1"))
+    p.add_argument("--port", type=int, default=int(os.environ.get("AUDREX_MCP_PORT", "8000")))
+    args = p.parse_args(argv)
+    if args.http:
+        _server(remote=True, host=args.host, port=args.port).run(transport="streamable-http")
+    else:
+        _server().run()
 
 
 if __name__ == "__main__":

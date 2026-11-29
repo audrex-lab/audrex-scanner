@@ -191,3 +191,40 @@ def test_documentation_placeholders_are_ignored(tmp_path):
     result = scan(str(tmp_path), repo_checks=False)
     found = [f for f in result.findings if f.rule.id == "AUDX-SEC-001"]
     assert [f.path for f in found] == ["id_key"]
+
+
+# ── hosted (remote) mode ──────────────────────────────────────────────────
+
+def test_parse_repo_accepts_names_and_urls():
+    from audrex_scanner.github_fetch import FetchError, parse_repo
+
+    assert parse_repo("hashicorp/terraform") == "hashicorp/terraform"
+    assert parse_repo("https://github.com/hashicorp/terraform.git") == "hashicorp/terraform"
+    assert parse_repo("github.com/hashicorp/terraform/tree/main/docs") == "hashicorp/terraform"
+    for bad in ["../etc/passwd", "hashicorp", "https://evil.example/a/b", "a/b; rm -rf /", ""]:
+        with pytest.raises(FetchError):
+            parse_repo(bad)
+
+
+def test_safe_extract_blocks_traversal_and_links(tmp_path):
+    import io
+    import tarfile
+
+    from audrex_scanner.github_fetch import _safe_extract
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        def add(name, data=b"x", kind=tarfile.REGTYPE, link=""):
+            info = tarfile.TarInfo(name)
+            info.type = kind
+            info.linkname = link
+            info.size = len(data) if kind == tarfile.REGTYPE else 0
+            tar.addfile(info, io.BytesIO(data) if kind == tarfile.REGTYPE else None)
+        add("repo-abc/", kind=tarfile.DIRTYPE)
+        add("repo-abc/main.tf", b'resource "aws_s3_bucket" "a" {}\n')
+        add("repo-abc/../../escape.txt")
+        add("repo-abc/link", kind=tarfile.SYMTYPE, link="/etc/passwd")
+    root = _safe_extract(buf.getvalue(), tmp_path)
+    assert (root / "main.tf").exists()
+    assert not (root / "link").exists()
+    assert not (tmp_path.parent / "escape.txt").exists()
