@@ -65,7 +65,8 @@ def _server(remote: bool = False, host: str = "127.0.0.1", port: int = 8000):
 
     settings: Dict[str, Any] = {}
     if remote:
-        settings.update(host=host, port=port, stateless_http=True, json_response=True)
+        # Stateful sessions with SSE responses: the SDK defaults, which Claude's connectors expect.
+        settings.update(host=host, port=port)
         allowed = [h.strip() for h in os.environ.get("AUDREX_MCP_ALLOWED_HOSTS", "").split(",") if h.strip()]
         if allowed:
             try:
