@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python: ["3.9", "3.11", "3.13"]
+        python: ["3.10", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -25,4 +25,4 @@ jobs:
       - uses: ./
         with:
           fail-on: low
-          args: --exclude "tests/fixtures/*"
+          args: --exclude tests/fixtures/*
