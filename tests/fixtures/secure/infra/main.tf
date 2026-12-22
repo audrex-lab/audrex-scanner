@@ -53,6 +53,10 @@ resource "aws_db_instance" "main" {
   allocated_storage   = 20
   storage_encrypted   = true
   publicly_accessible = false
+
+  backup_retention_period     = 14
+  deletion_protection         = true
+  manage_master_user_password = true
 }
 
 resource "aws_iam_policy" "read_only" {

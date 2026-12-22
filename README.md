@@ -74,6 +74,19 @@ or a whole rule with `--ignore-rule AUDX-TF-009`.
 | AUDX-TF-008 | high | IAM policy allows `*` on `*` | (i) | A.5.15, A.5.18, A.8.2 |
 | AUDX-TF-009 | low | No CloudTrail trail defined | (b) | A.8.15, A.8.16 |
 | AUDX-TF-010 | medium | Load balancer allows HTTP or TLS older than 1.2 | (h) | A.8.24, A.5.14 |
+| AUDX-TF-011 | medium | RDS automated backups are not configured | (c) | A.8.13 |
+| AUDX-TF-012 | low | RDS deletion protection is off | (c) | A.8.13, A.8.14 |
+| AUDX-TF-013 | high | Database password is written in Terraform | (h), (i) | A.5.17 |
+| AUDX-TF-014 | medium | EC2 instance does not require IMDSv2 | (e), (i) | A.8.9 |
+| AUDX-TF-015 | high | EFS file system is not encrypted | (h) | A.8.24 |
+| AUDX-TF-016 | high | EKS API endpoint is open to the internet | (e), (i) | A.8.20, A.8.22 |
+| AUDX-TF-017 | medium | EKS audit logging is off | (b) | A.8.15, A.8.16 |
+| AUDX-TF-018 | medium | ECR images are not scanned on push | (e) | A.8.8 |
+| AUDX-TF-019 | high | ElastiCache replication group is not encrypted | (h) | A.8.24 |
+| AUDX-TF-020 | medium | CloudTrail misses regions or log validation | (b) | A.8.15 |
+| AUDX-TF-021 | low | VPC has no flow logs | (b) | A.8.15, A.8.16 |
+| AUDX-TF-022 | medium | CloudFront accepts unencrypted HTTP | (h) | A.8.24, A.5.14 |
+| AUDX-TF-023 | medium | Long-lived IAM access key is created | (i) | A.5.17, A.8.2 |
 | AUDX-REPO-001 | medium | No Dependabot or Renovate | (e), (g) | A.8.8 |
 | AUDX-REPO-002 | low | No SECURITY.md (vulnerability disclosure) | (e) | A.8.8, A.5.24 |
 | AUDX-REPO-003 | low | No CODEOWNERS | (e), (i) | A.8.4, A.8.32 |

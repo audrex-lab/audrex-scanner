@@ -123,6 +123,162 @@ _RULES: List[Rule] = [
         nis2=("21.2.h",),
         iso27001=("A.8.24", "A.5.14"),
     ),
+    Rule(
+        id="AUDX-TF-011",
+        title='RDS automated backups are not configured',
+        severity=Severity.MEDIUM,
+        category="terraform",
+        description=(
+            'backup_retention_period is unset or 0 on this database instance. The Terraform AWS provider defaults it to 0, which turns automated backups off.'
+        ),
+        remediation='Set backup_retention_period to at least 7 days and test a restore.',
+        nis2=("21.2.c",),
+        iso27001=("A.8.13",),
+    ),
+    Rule(
+        id="AUDX-TF-012",
+        title='RDS deletion protection is off',
+        severity=Severity.LOW,
+        category="terraform",
+        description=(
+            'The database can be deleted by a single API call or a mistaken terraform destroy.'
+        ),
+        remediation='Set deletion_protection = true on production databases.',
+        nis2=("21.2.c",),
+        iso27001=("A.8.13", "A.8.14",),
+    ),
+    Rule(
+        id="AUDX-TF-013",
+        title='Database password is written in Terraform',
+        severity=Severity.HIGH,
+        category="terraform",
+        description=(
+            'A literal master password sits in the code and in the Terraform state.'
+        ),
+        remediation='Set manage_master_user_password = true, or read the password from AWS Secrets Manager, and rotate the exposed one.',
+        nis2=("21.2.h", "21.2.i",),
+        iso27001=("A.5.17",),
+    ),
+    Rule(
+        id="AUDX-TF-014",
+        title='EC2 instance does not require IMDSv2',
+        severity=Severity.MEDIUM,
+        category="terraform",
+        description=(
+            'metadata_options does not set http_tokens = "required", so the instance may accept IMDSv1 unless the image or an account default blocks it. IMDSv1 lets a request-forgery bug steal instance credentials.'
+        ),
+        remediation='Add metadata_options { http_tokens = "required" }.',
+        nis2=("21.2.e", "21.2.i",),
+        iso27001=("A.8.9",),
+    ),
+    Rule(
+        id="AUDX-TF-015",
+        title='EFS file system is not encrypted',
+        severity=Severity.HIGH,
+        category="terraform",
+        description=(
+            'The file system is created without encryption at rest.'
+        ),
+        remediation='Set encrypted = true. Existing file systems must be copied to a new encrypted one.',
+        nis2=("21.2.h",),
+        iso27001=("A.8.24",),
+    ),
+    Rule(
+        id="AUDX-TF-016",
+        title='EKS API endpoint is open to the internet',
+        severity=Severity.HIGH,
+        category="terraform",
+        description=(
+            "The cluster's public endpoint accepts connections from any address. This is the AWS default when public_access_cidrs is not set."
+        ),
+        remediation='Set endpoint_public_access = false, or limit public_access_cidrs to known ranges.',
+        nis2=("21.2.e", "21.2.i",),
+        iso27001=("A.8.20", "A.8.22",),
+    ),
+    Rule(
+        id="AUDX-TF-017",
+        title='EKS audit logging is off',
+        severity=Severity.MEDIUM,
+        category="terraform",
+        description=(
+            'enabled_cluster_log_types does not include "audit", so nobody can reconstruct who changed the cluster.'
+        ),
+        remediation='Set enabled_cluster_log_types to include "audit" and "authenticator".',
+        nis2=("21.2.b",),
+        iso27001=("A.8.15", "A.8.16",),
+    ),
+    Rule(
+        id="AUDX-TF-018",
+        title='ECR images are not scanned on push',
+        severity=Severity.MEDIUM,
+        category="terraform",
+        description=(
+            'The repository does not scan images for known vulnerabilities, and no registry-wide scanning is defined in this code.'
+        ),
+        remediation='Set image_scanning_configuration { scan_on_push = true }, or define aws_ecr_registry_scanning_configuration.',
+        nis2=("21.2.e",),
+        iso27001=("A.8.8",),
+    ),
+    Rule(
+        id="AUDX-TF-019",
+        title='ElastiCache replication group is not encrypted',
+        severity=Severity.HIGH,
+        category="terraform",
+        description=(
+            'Encryption at rest or in transit is not enabled for this cache.'
+        ),
+        remediation='Set at_rest_encryption_enabled = true and transit_encryption_enabled = true.',
+        nis2=("21.2.h",),
+        iso27001=("A.8.24",),
+    ),
+    Rule(
+        id="AUDX-TF-020",
+        title='CloudTrail misses regions or log validation',
+        severity=Severity.MEDIUM,
+        category="terraform",
+        description=(
+            'The trail covers one region only, or its log files cannot be checked for tampering.'
+        ),
+        remediation='Set is_multi_region_trail = true and enable_log_file_validation = true.',
+        nis2=("21.2.b",),
+        iso27001=("A.8.15",),
+    ),
+    Rule(
+        id="AUDX-TF-021",
+        title='VPC has no flow logs',
+        severity=Severity.LOW,
+        category="terraform",
+        description=(
+            'No aws_flow_log references this VPC, so network traffic cannot be reviewed after an incident.'
+        ),
+        remediation='Add an aws_flow_log for the VPC, or document where flow logs are managed.',
+        nis2=("21.2.b",),
+        iso27001=("A.8.15", "A.8.16",),
+    ),
+    Rule(
+        id="AUDX-TF-022",
+        title='CloudFront accepts unencrypted HTTP',
+        severity=Severity.MEDIUM,
+        category="terraform",
+        description=(
+            'A cache behaviour uses viewer_protocol_policy = "allow-all".'
+        ),
+        remediation='Use "redirect-to-https" or "https-only".',
+        nis2=("21.2.h",),
+        iso27001=("A.8.24", "A.5.14",),
+    ),
+    Rule(
+        id="AUDX-TF-023",
+        title='Long-lived IAM access key is created',
+        severity=Severity.MEDIUM,
+        category="terraform",
+        description=(
+            'aws_iam_access_key creates a permanent credential, and its secret is stored in the Terraform state.'
+        ),
+        remediation='Use IAM roles, IAM Identity Center or OIDC federation instead.',
+        nis2=("21.2.i",),
+        iso27001=("A.5.17", "A.8.2",),
+    ),
     # ── Repository / GitHub ───────────────────────────────────────────────
     Rule(
         id="AUDX-REPO-001",

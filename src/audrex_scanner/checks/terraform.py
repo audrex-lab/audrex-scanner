@@ -130,6 +130,15 @@ def run(root: Path, rel_paths: List[str]) -> Tuple[List[Finding], List[str]]:
     findings += _iam(by_type, data_sources)
     findings += _cloudtrail(resources, by_type)
     findings += _listeners(by_type)
+    findings += _rds_resilience(by_type)
+    findings += _imds(by_type)
+    findings += _storage_and_cache_encryption(by_type)
+    findings += _eks(by_type)
+    findings += _ecr(by_type)
+    findings += _trail_quality(by_type)
+    findings += _flow_logs(by_type)
+    findings += _cloudfront(by_type)
+    findings += _access_keys(by_type)
     return findings, errors
 
 
@@ -361,3 +370,130 @@ def _listeners(by_type: Dict[str, List[Resource]]) -> List[Finding]:
                         line=lst.line, resource=lst.address,
                     ))
     return out
+
+
+def _finding(rule_id: str, r: Resource, message: str) -> Finding:
+    return Finding(get_rule(rule_id), r.path, f"{r.address} {message}", line=r.line, resource=r.address)
+
+
+def _is_dynamic(value: Any) -> bool:
+    """True for references and expressions whose value a static scan cannot know."""
+    value = unquote(value)
+    return isinstance(value, str) and "${" in value
+
+
+def _is_off(value: Any) -> bool:
+    """Unset or explicitly not true. Dynamic values get the benefit of the doubt."""
+    return not is_true(value) and not _is_dynamic(value)
+
+
+def _has_dynamic_block(body: Dict[str, Any], name: str) -> bool:
+    return any(unquote(k) == name for d in blocks(body, "dynamic") for k in d)
+
+
+def _rds_resilience(by_type: Dict[str, List[Resource]]) -> List[Finding]:
+    out: List[Finding] = []
+    for rtype in ("aws_db_instance", "aws_rds_cluster"):
+        for db in by_type.get(rtype, []):
+            b = db.body
+            password = b.get("password", b.get("master_password"))
+            if isinstance(password, str) and unquote(password) and not _is_dynamic(password):
+                out.append(_finding("AUDX-TF-013", db, "has its master password written in the code."))
+            # Aurora members and read replicas take these settings from their cluster or source.
+            if b.get("cluster_identifier") is not None and rtype == "aws_db_instance":
+                continue
+            if b.get("replicate_source_db") is not None or b.get("replication_source_identifier") is not None:
+                continue
+            # aws_rds_cluster defaults to one day of backups, aws_db_instance to none.
+            retention = b.get("backup_retention_period")
+            if (retention is None and rtype == "aws_db_instance") or _port(retention) == 0:
+                out.append(_finding("AUDX-TF-011", db, "has no automated backups (backup_retention_period unset or 0)."))
+            if _is_off(b.get("deletion_protection")):
+                out.append(_finding("AUDX-TF-012", db, "has deletion_protection unset or false."))
+    return out
+
+
+def _imds(by_type: Dict[str, List[Resource]]) -> List[Finding]:
+    out: List[Finding] = []
+    for rtype in ("aws_instance", "aws_launch_template"):
+        for r in by_type.get(rtype, []):
+            if rtype == "aws_instance" and r.body.get("launch_template") is not None:
+                continue  # the launch template decides
+            if _has_dynamic_block(r.body, "metadata_options"):
+                continue
+            opts = blocks(r.body, "metadata_options")
+            if any(expr(o.get("http_tokens", "")) == "required" or _is_dynamic(o.get("http_tokens"))
+                   or expr(o.get("http_endpoint", "")) == "disabled" for o in opts):
+                continue
+            out.append(_finding("AUDX-TF-014", r, "does not set http_tokens = \"required\"."))
+    return out
+
+
+def _storage_and_cache_encryption(by_type: Dict[str, List[Resource]]) -> List[Finding]:
+    out = [_finding("AUDX-TF-015", r, "is not encrypted.")
+           for r in by_type.get("aws_efs_file_system", []) if _is_off(r.body.get("encrypted"))]
+    for r in by_type.get("aws_elasticache_replication_group", []):
+        if r.body.get("global_replication_group_id") is not None:
+            continue  # inherited from the primary group
+        missing = [label for key, label in (("at_rest_encryption_enabled", "at rest"),
+                                            ("transit_encryption_enabled", "in transit")) if _is_off(r.body.get(key))]
+        if missing:
+            out.append(_finding("AUDX-TF-019", r, f"has no encryption {' or '.join(missing)}."))
+    return out
+
+
+def _eks(by_type: Dict[str, List[Resource]]) -> List[Finding]:
+    out: List[Finding] = []
+    for r in by_type.get("aws_eks_cluster", []):
+        for vpc in blocks(r.body, "vpc_config"):
+            public = vpc.get("endpoint_public_access")
+            if public is not None and not is_true(public):
+                continue  # private, or decided by a variable
+            cidrs = vpc.get("public_access_cidrs")
+            if cidrs is None or WORLD.intersection(expr(c) for c in as_list(cidrs)):
+                out.append(_finding("AUDX-TF-016", r, "has a public API endpoint reachable from any address."))
+        logs = r.body.get("enabled_cluster_log_types")
+        if not _is_dynamic(logs) and "audit" not in [expr(x) for x in as_list(logs)]:
+            if not any(_is_dynamic(x) for x in as_list(logs)):
+                out.append(_finding("AUDX-TF-017", r, "does not send audit logs."))
+    return out
+
+
+def _ecr(by_type: Dict[str, List[Resource]]) -> List[Finding]:
+    if by_type.get("aws_ecr_registry_scanning_configuration"):
+        return []
+    out: List[Finding] = []
+    for r in by_type.get("aws_ecr_repository", []):
+        if _has_dynamic_block(r.body, "image_scanning_configuration"):
+            continue
+        if all(_is_off(c.get("scan_on_push")) for c in blocks(r.body, "image_scanning_configuration")):
+            out.append(_finding("AUDX-TF-018", r, "does not scan images on push."))
+    return out
+
+
+def _trail_quality(by_type: Dict[str, List[Resource]]) -> List[Finding]:
+    out: List[Finding] = []
+    for r in by_type.get("aws_cloudtrail", []):
+        missing = [k for k in ("is_multi_region_trail", "enable_log_file_validation") if _is_off(r.body.get(k))]
+        if missing:
+            out.append(_finding("AUDX-TF-020", r, f"does not enable {' and '.join(missing)}."))
+    return out
+
+
+def _flow_logs(by_type: Dict[str, List[Resource]]) -> List[Finding]:
+    logs = by_type.get("aws_flow_log", [])
+    return [_finding("AUDX-TF-021", v, "has no flow log in this scan.") for v in by_type.get("aws_vpc", [])
+            if not any(references(log.body.get("vpc_id"), v.type, v.name) for log in logs)]
+
+
+def _cloudfront(by_type: Dict[str, List[Resource]]) -> List[Finding]:
+    out: List[Finding] = []
+    for r in by_type.get("aws_cloudfront_distribution", []):
+        behaviours = blocks(r.body, "default_cache_behavior") + blocks(r.body, "ordered_cache_behavior")
+        if any(expr(b.get("viewer_protocol_policy", "")) == "allow-all" for b in behaviours):
+            out.append(_finding("AUDX-TF-022", r, "accepts plain HTTP from viewers."))
+    return out
+
+
+def _access_keys(by_type: Dict[str, List[Resource]]) -> List[Finding]:
+    return [_finding("AUDX-TF-023", r, "creates a permanent access key.") for r in by_type.get("aws_iam_access_key", [])]
