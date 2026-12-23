@@ -160,13 +160,6 @@ ISO 27001: no scanner can check your risk assessment, supplier contracts, traini
 incident-response exercises. Use `audrex-scanner` to find and fix the technical gaps quickly, and
 your ISMS or auditor for the rest.
 
-## Audrex platform
-
-The hosted [Audrex](https://audrex.ai) platform builds on this scanner for teams that need more:
-continuous scanning of a whole GitHub organisation, fix pull requests opened automatically,
-an evidence trail and auditor exports, and dashboards for management. The scanner stays free and
-open source.
-
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see [SECURITY.md](SECURITY.md).
